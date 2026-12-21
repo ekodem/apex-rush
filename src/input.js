@@ -19,6 +19,7 @@ export class Input {
     this.motionSign = 1;
     this.gas = false; this.brake = false;
     this.touchLeft = false; this.touchRight = false; // button steering mode
+    this.sliderSteer = 0; this.sliderId = null;      // slider steering mode
     this.keys = new Set();
     this.onAction = () => {};
     this._pointers = new Map();
@@ -26,7 +27,7 @@ export class Input {
     this._motion = (e) => this.handleMotion(e);
     window.addEventListener('keydown', (e) => this.key(e, true));
     window.addEventListener('keyup', (e) => this.key(e, false));
-    window.addEventListener('blur', () => { this.keys.clear(); this._pointers.clear(); this.syncPointers(); });
+    window.addEventListener('blur', () => { this.keys.clear(); this._pointers.clear(); this.sliderId = null; this.sliderSteer = 0; this.drawSlider(0); this.syncPointers(); });
     // Android needs no permission: listen straight away
     if (window.DeviceOrientationEvent && typeof DeviceOrientationEvent.requestPermission !== 'function') this.listen();
   }
@@ -130,6 +131,8 @@ export class Input {
       if (s.invert) v = -v;
     } else if (s.mode === 'buttons') {
       v = (this.touchRight ? 1 : 0) - (this.touchLeft ? 1 : 0);
+    } else if (s.mode === 'slider') {
+      v = this.sliderSteer;
     }
     const kb = (this.keys.has('ArrowRight') || this.keys.has('KeyD') ? 1 : 0) - (this.keys.has('ArrowLeft') || this.keys.has('KeyA') ? 1 : 0);
     if (kb) v = kb;
@@ -156,7 +159,24 @@ export class Input {
     } else this.keys.delete(k);
   }
 
-  // Touch zones: element with data-zone="gas|brake|left|right"
+  // Slider steering: thumb position along the track maps straight to steer (-1..1),
+  // springs back to centre on release
+  updateSlider(x) {
+    const tr = this.sliderTrack || (this.sliderTrack = document.querySelector('.z-slider .track'));
+    if (!tr) return;
+    const r = tr.getBoundingClientRect();
+    const knob = 34;
+    const half = Math.max(20, r.width / 2 - knob) * (this.settings.sliderRange ?? 1);
+    const v = Math.max(-1, Math.min(1, (x - (r.left + r.width / 2)) / half));
+    this.sliderSteer = v;
+    this.drawSlider(v * Math.max(20, r.width / 2 - knob));
+  }
+  drawSlider(px) {
+    const k = this.sliderKnob || (this.sliderKnob = document.getElementById('sliderKnob'));
+    if (k) k.style.transform = `translate(calc(-50% + ${px.toFixed(1)}px), -50%)`;
+  }
+
+  // Touch zones: element with data-zone="gas|brake|left|right|slider"
   bindZones(root) {
     const down = (e) => {
       const z = e.target.closest('[data-zone]');
@@ -164,15 +184,20 @@ export class Input {
       e.preventDefault();
       try { z.setPointerCapture(e.pointerId); } catch (_) {}
       this._pointers.set(e.pointerId, z.dataset.zone);
+      if (z.dataset.zone === 'slider') { this.sliderId = e.pointerId; this.updateSlider(e.clientX); }
       this.syncPointers();
       if (navigator.vibrate && this.haptics) navigator.vibrate(8);
     };
-    const up = (e) => { if (this._pointers.delete(e.pointerId)) this.syncPointers(); };
+    const up = (e) => {
+      if (e.pointerId === this.sliderId) { this.sliderId = null; this.sliderSteer = 0; this.drawSlider(0); }
+      if (this._pointers.delete(e.pointerId)) this.syncPointers();
+    };
     const move = (e) => {
+      if (e.pointerId === this.sliderId) { e.preventDefault(); this.updateSlider(e.clientX); return; }
       // allow sliding a thumb between zones
       if (!this._pointers.has(e.pointerId)) return;
       const el = document.elementFromPoint(e.clientX, e.clientY)?.closest('[data-zone]');
-      if (el && el.dataset.zone !== this._pointers.get(e.pointerId)) { this._pointers.set(e.pointerId, el.dataset.zone); this.syncPointers(); }
+      if (el && el.dataset.zone !== 'slider' && el.dataset.zone !== this._pointers.get(e.pointerId)) { this._pointers.set(e.pointerId, el.dataset.zone); this.syncPointers(); }
     };
     root.addEventListener('pointerdown', down, { passive: false });
     root.addEventListener('pointermove', move, { passive: false });

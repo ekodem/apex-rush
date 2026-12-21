@@ -8,7 +8,7 @@ import { Bot } from './bot.js';
 import { P, SURF, DT, DEFAULTS, SURF_DEFAULTS } from './tuning.js';
 
 const $ = (id) => document.getElementById(id);
-const VERSION = 'v0.3';
+const VERSION = 'v0.4';
 for (const el of document.querySelectorAll('.ver')) el.textContent = VERSION;
 const KEY = 'apexrush:v1';
 
@@ -23,7 +23,7 @@ const store = (() => {
 })();
 
 const settings = Object.assign({
-  mode: 'tilt', maxAngle: 24, deadzone: 0, invert: false, autoCal: true, curve: 1,
+  mode: 'tilt', maxAngle: 24, deadzone: 0, invert: false, autoCal: true, curve: 1, sliderRange: 0.8,
   cam: 0, quality: 'high', volume: 0.7, sound: true, haptics: true, ghost: true,
 }, store.data.settings);
 
@@ -300,7 +300,7 @@ $('bStart').addEventListener('click', async () => {
 let tiltResult = null;
 function updateTiltStatus() {
   const el = $('tiltStatus'); if (!el) return;
-  if (settings.mode !== 'tilt') { el.textContent = 'Touch-button steering'; return; }
+  if (settings.mode !== 'tilt') { el.textContent = settings.mode === 'slider' ? 'Slider steering' : 'Touch-button steering'; return; }
   if (input.hasTilt) el.textContent = `Tilt working (${input.source})`;
   else if (tiltResult === 'denied') el.textContent = 'Tilt blocked: allow Motion & Orientation access, or switch to touch buttons in Settings';
   else if (tiltResult === 'unsupported') el.textContent = 'This browser has no tilt sensor access: use touch buttons in Settings';
@@ -348,7 +348,7 @@ const TUNE = [
 function getTune(k) { if (k.includes('.')) { const [s, f] = k.split('.'); return SURF[s][f]; } return P[k]; }
 function openSettings(from) {
   settingsReturn = from;
-  $('sMode').value = settings.mode; $('sMax').value = settings.maxAngle; $('sDead').value = settings.deadzone;
+  $('sMode').value = settings.mode; $('sMax').value = settings.maxAngle; $('sDead').value = settings.deadzone; $('sRange').value = settings.sliderRange;
   $('sInvert').checked = settings.invert; $('sAuto').checked = settings.autoCal; $('sCam').value = settings.cam;
   $('sQuality').value = settings.quality; $('sVol').value = settings.volume; $('sSound').checked = settings.sound;
   $('sHaptics').checked = settings.haptics; $('sGhost').checked = settings.ghost;
@@ -358,6 +358,7 @@ function openSettings(from) {
 }
 function syncLabels() {
   $('oMax').textContent = settings.maxAngle + '°'; $('oDead').textContent = settings.deadzone + '°';
+  $('oRange').textContent = Math.round(settings.sliderRange * 100) + '%';
   $('oVol').textContent = Math.round(settings.volume * 100) + '%';
 }
 function saveSettings() {
@@ -372,7 +373,7 @@ $('settings').addEventListener('input', (e) => {
     t.nextElementSibling.textContent = v.toFixed(t.step < 0.01 ? 4 : t.step < 1 ? 2 : 0);
     return;
   }
-  settings.mode = $('sMode').value; settings.maxAngle = +$('sMax').value; settings.deadzone = +$('sDead').value;
+  settings.mode = $('sMode').value; settings.maxAngle = +$('sMax').value; settings.deadzone = +$('sDead').value; settings.sliderRange = +$('sRange').value;
   settings.invert = $('sInvert').checked; settings.autoCal = $('sAuto').checked; settings.cam = +$('sCam').value;
   settings.quality = $('sQuality').value; settings.volume = +$('sVol').value; settings.sound = $('sSound').checked;
   settings.haptics = $('sHaptics').checked; settings.ghost = $('sGhost').checked;
