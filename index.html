@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Apex Rush</title>
+<meta name="description" content="Apex Rush: an arcade time-attack stunt racer for phones with tilt steering.">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#0d1117">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Apex Rush">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo+Black&family=Inter:wght@500;700&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body data-screen="title">
+<canvas id="gl"></canvas>
+
+<div id="hud" hidden>
+  <div class="zone z-brake" data-zone="brake"><span>Brake</span></div>
+  <div class="zone z-gas" data-zone="gas"><span>Gas</span></div>
+  <div class="zone z-left" data-zone="left"><span>◀</span></div>
+  <div class="zone z-right" data-zone="right"><span>▶</span></div>
+  <div class="topbar">
+    <div class="tl">
+      <button id="bRespawn" class="hb" aria-label="Respawn at last checkpoint">↺<small>CP</small></button>
+      <button id="bRestart" class="hb" aria-label="Restart run">⟲<small>Run</small></button>
+    </div>
+    <div class="clock"><div id="time">0.000</div><div id="split"></div></div>
+    <div class="tr">
+      <button id="bCam" class="hb" aria-label="Change camera">◎<small>Cam</small></button>
+      <button id="bPause" class="hb" aria-label="Pause">❚❚</button>
+    </div>
+  </div>
+  <div id="cpcount"></div>
+  <div id="effects"></div>
+  <div id="count"></div>
+  <div class="speedo"><b id="speed">0</b><span class="unit">km/h</span><span class="gear">G<i id="gear">1</i></span></div>
+  <div class="tilt"><i id="tiltbar"></i></div>
+  <div id="notilt" hidden>No tilt data. Open Settings to enable tilt or switch to touch buttons.</div>
+</div>
+
+<section id="title" class="screen">
+  <div class="titlecard">
+    <h1>Apex<br>Rush</h1>
+    <p>Time-attack stunt racing. Tilt to steer, thumbs on the pedals.</p>
+    <button id="bStart" class="cta">Tap to start</button>
+    <p class="fine">iPhone will ask for Motion &amp; Orientation access: allow it for tilt steering. Best played fullscreen from your home screen.</p>
+  </div>
+</section>
+
+<section id="menu" class="screen" hidden>
+  <header class="menuhead">
+    <h2>Apex Rush</h2>
+    <span id="tiltStatus"></span>
+    <button id="mSettings" class="ghostbtn">Settings</button>
+  </header>
+  <div id="maps" class="maps"></div>
+</section>
+
+<section id="pause" class="screen panelwrap" hidden>
+  <div class="panel">
+    <h2>Paused</h2>
+    <button id="pResume" class="cta">Resume</button>
+    <button id="pRestart">Restart</button>
+    <button id="pSettings">Settings</button>
+    <button id="pMenu">Maps</button>
+  </div>
+</section>
+
+<section id="finish" class="screen panelwrap" hidden>
+  <div class="panel wide">
+    <div id="fMedal" class="medal big">Medal</div>
+    <div id="fTime" class="bigtime">0.000</div>
+    <div id="fBest"></div>
+    <div id="fRespawns" class="dim"></div>
+    <div id="fTargets" class="targets"></div>
+    <div class="btnrow">
+      <button id="fRetry" class="cta">Retry</button>
+      <button id="fNext">Next map</button>
+      <button id="fMenu">Maps</button>
+    </div>
+  </div>
+</section>
+
+<section id="settings" class="screen" hidden>
+  <div class="settings">
+    <header><h2>Settings</h2><button id="sBack" class="cta small">Done</button></header>
+    <div class="cols">
+      <div class="col">
+        <h3>Steering</h3>
+        <label>Mode <select id="sMode"><option value="tilt">Tilt</option><option value="buttons">Touch buttons</option></select></label>
+        <label>Full lock at <input type="range" id="sMax" min="8" max="50" step="1"><output id="oMax"></output></label>
+        <label>Dead zone <input type="range" id="sDead" min="0" max="6" step="0.5"><output id="oDead"></output></label>
+        <label class="chk"><input type="checkbox" id="sInvert"> Invert tilt</label>
+        <label class="chk"><input type="checkbox" id="sAuto"> Calibrate centre at every start</label>
+        <div class="meter"><i id="sMeter"></i></div>
+        <div id="sRaw" class="dim"></div>
+        <div class="btnrow"><button id="sCal">Calibrate now</button><button id="sTilt">Enable tilt</button></div>
+        <h3>View &amp; sound</h3>
+        <label>Camera <select id="sCam"><option value="0">Chase</option><option value="1">Far chase</option><option value="2">Cockpit</option></select></label>
+        <label>Quality <select id="sQuality"><option value="high">High</option><option value="medium">Medium</option><option value="low">Low (no shadows)</option></select></label>
+        <label>Volume <input type="range" id="sVol" min="0" max="1" step="0.05"><output id="oVol"></output></label>
+        <label class="chk"><input type="checkbox" id="sSound"> Sound</label>
+        <label class="chk"><input type="checkbox" id="sHaptics"> Vibration (Android)</label>
+        <label class="chk"><input type="checkbox" id="sGhost"> Show best-run ghost</label>
+        <button id="sClear" class="danger">Clear all times</button>
+      </div>
+      <div class="col">
+        <h3>Physics tuning</h3>
+        <p class="dim">Compare against the feel you know and adjust. Changes apply instantly and are saved on this phone.</p>
+        <div id="tune"></div>
+        <button id="sResetTune">Reset physics to defaults</button>
+      </div>
+    </div>
+  </div>
+</section>
+
+<div id="rotate"><div>Turn your phone sideways</div></div>
+
+<script type="module" src="src/main.js"></script>
+</body>
+</html>

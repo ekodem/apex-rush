@@ -1,0 +1,11 @@
+{
+  "name": "apex-rush",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Arcade time-attack stunt racer for phones with tilt steering.",
+  "scripts": {
+    "test": "node test/run.mjs",
+    "serve": "python3 -m http.server 8765"
+  }
+}
