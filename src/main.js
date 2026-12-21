@@ -8,6 +8,8 @@ import { Bot } from './bot.js';
 import { P, SURF, DT, DEFAULTS, SURF_DEFAULTS } from './tuning.js';
 
 const $ = (id) => document.getElementById(id);
+const VERSION = 'v0.3';
+for (const el of document.querySelectorAll('.ver')) el.textContent = VERSION;
 const KEY = 'apexrush:v1';
 
 // ---------- persistence
@@ -404,6 +406,6 @@ requestAnimationFrame(frame);
 
 // service worker for offline play (only on http(s), not file://)
 if ('serviceWorker' in navigator && location.protocol.startsWith('http') && !location.hostname.match(/^(localhost|127\.)/)) {
-  navigator.serviceWorker.register('sw.js').catch(() => {});
+  navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then((r) => r.update?.()).catch(() => {});
 }
 window.__apex = { get race() { return race; }, get track() { return track; }, view, input, P, SURF, startRace, MAPS, demo: (i) => loadMap(i, false) };
