@@ -1,6 +1,11 @@
 // Input: tilt steering (iOS + Android), thumb pedals, keyboard.
 // Tilt is read raw from each sensor event with no smoothing; the physics tick reads the
 // newest value, so the only latency is the sensor's own event rate.
+//
+// Two sensor sources, whichever delivers data:
+//  - deviceorientation (fused gyro + accelerometer): preferred
+//  - devicemotion accelerationIncludingGravity: fallback for phones/browsers that don't
+//    send orientation events (e.g. no gyroscope, or orientation blocked)
 
 export class Input {
   constructor() {
@@ -8,51 +13,64 @@ export class Input {
     this.tiltAngle = 0;     // raw roll angle (deg), + = right edge down
     this.neutral = 0;
     this.hasTilt = false;
-    this.tiltEvents = 0;
+    this.tiltEvents = 0; this.orientEvents = 0; this.motionEvents = 0; this.nullEvents = 0;
+    this.source = 'none';
+    this.lastOrient = 0;
+    this.motionSign = 1;
     this.gas = false; this.brake = false;
     this.touchLeft = false; this.touchRight = false; // button steering mode
     this.keys = new Set();
     this.onAction = () => {};
     this._pointers = new Map();
     this._orient = (e) => this.handleOrientation(e);
+    this._motion = (e) => this.handleMotion(e);
     window.addEventListener('keydown', (e) => this.key(e, true));
     window.addEventListener('keyup', (e) => this.key(e, false));
     window.addEventListener('blur', () => { this.keys.clear(); this._pointers.clear(); this.syncPointers(); });
+    // Android needs no permission: listen straight away
+    if (window.DeviceOrientationEvent && typeof DeviceOrientationEvent.requestPermission !== 'function') this.listen();
+  }
+
+  listen() {
+    window.removeEventListener('deviceorientation', this._orient);
+    window.removeEventListener('devicemotion', this._motion);
+    window.addEventListener('deviceorientation', this._orient);
+    window.addEventListener('devicemotion', this._motion);
   }
 
   // Must be called from a user gesture (tap). Returns 'granted' | 'denied' | 'unsupported'.
   async enableTilt() {
     try {
-      const DOE = window.DeviceOrientationEvent;
-      if (!DOE) return 'unsupported';
-      if (typeof DOE.requestPermission === 'function') {
+      if (!window.DeviceOrientationEvent && !window.DeviceMotionEvent) return 'unsupported';
+      const DOE = window.DeviceOrientationEvent, DME = window.DeviceMotionEvent;
+      if (DOE && typeof DOE.requestPermission === 'function') {
         const r = await DOE.requestPermission();
         if (r !== 'granted') return 'denied';
+        if (DME && typeof DME.requestPermission === 'function') { try { await DME.requestPermission(); } catch (_) {} }
       }
-      window.removeEventListener('deviceorientation', this._orient);
-      window.addEventListener('deviceorientation', this._orient);
+      this.listen();
       return 'granted';
     } catch (err) {
       return 'denied';
     }
   }
 
-  screenAngle() {
+  // Screen rotation in degrees. Falls back to the gravity direction when the API and the
+  // page layout disagree (some browsers report 0 while the page is landscape).
+  screenAngle(ux) {
     const so = screen.orientation;
-    if (so && typeof so.angle === 'number') return so.angle;
-    if (typeof window.orientation === 'number') return window.orientation;
-    return 0;
+    let a = so && typeof so.angle === 'number' ? so.angle : typeof window.orientation === 'number' ? window.orientation : 0;
+    a = ((a % 360) + 360) % 360;
+    const landscapeLayout = window.innerWidth > window.innerHeight;
+    if (landscapeLayout && (a === 0 || a === 180)) a = ux >= 0 ? 90 : 270;
+    if (!landscapeLayout && (a === 90 || a === 270)) a = 0;
+    return a;
   }
 
-  handleOrientation(e) {
-    if (e.beta == null || e.gamma == null) return;
-    this.hasTilt = true; this.tiltEvents++;
+  // up: world-up in device coordinates (x right, y top, z out of screen)
+  setFromUp(ux, uy, uz) {
     const D = Math.PI / 180;
-    const b = e.beta * D, g = e.gamma * D;
-    // world-up expressed in device coordinates (x right, y top, z out of screen)
-    const ux = -Math.cos(b) * Math.sin(g), uy = Math.sin(b), uz = Math.cos(b) * Math.cos(g);
-    // rotate into screen coordinates for the current orientation
-    const t = this.screenAngle() * D;
+    const t = this.screenAngle(ux) * D;
     const sx = ux * Math.cos(t) - uy * Math.sin(t);
     const sy = ux * Math.sin(t) + uy * Math.cos(t);
     // steering-wheel roll about the screen normal; falls back to lateral tilt when the phone is flat
@@ -60,10 +78,43 @@ export class Input {
     const lateral = Math.asin(Math.max(-1, Math.min(1, -sx)));
     const w = Math.max(0, Math.min(1, (sy - 0.2) / 0.25));
     this.tiltAngle = (w * wheel + (1 - w) * lateral) / D;
+    this.hasTilt = true; this.tiltEvents++;
+    this.screenUp = sy;
     void uz;
   }
 
+  handleOrientation(e) {
+    if (e.beta == null || e.gamma == null) { this.nullEvents++; return; }
+    this.orientEvents++; this.lastOrient = performance.now(); this.source = 'orientation';
+    const D = Math.PI / 180;
+    const b = e.beta * D, g = e.gamma * D;
+    this.setFromUp(-Math.cos(b) * Math.sin(g), Math.sin(b), Math.cos(b) * Math.cos(g));
+  }
+
+  handleMotion(e) {
+    const a = e.accelerationIncludingGravity;
+    if (!a || a.x == null || a.y == null || a.z == null) { this.nullEvents++; return; }
+    this.motionEvents++;
+    // orientation data is better when it's flowing; use motion only as a fallback
+    if (performance.now() - this.lastOrient < 400) return;
+    const l = Math.hypot(a.x, a.y, a.z);
+    if (l < 1) return;
+    // spec: reading points up at rest. Some browsers invert it; held in landscape the
+    // screen's up axis must point roughly up, so flip when it consistently doesn't.
+    let ux = a.x / l * this.motionSign, uy = a.y / l * this.motionSign, uz = a.z / l * this.motionSign;
+    this.source = 'motion';
+    this.setFromUp(ux, uy, uz);
+    if (this.screenUp < -0.5) {
+      this._neg = (this._neg || 0) + 1;
+      if (this._neg > 20) { this.motionSign *= -1; this._neg = 0; }
+    } else this._neg = 0;
+  }
+
   calibrate() { this.neutral = this.tiltAngle; }
+
+  get diag() {
+    return `source ${this.source} · orientation ${this.orientEvents} · motion ${this.motionEvents} · empty ${this.nullEvents} · screen ${this.screenAngle(1)}°`;
+  }
 
   get steer() {
     const s = this.settings;
@@ -71,17 +122,18 @@ export class Input {
     if (s.mode === 'tilt' && this.hasTilt) {
       let a = this.tiltAngle - this.neutral;
       if (a > 180) a -= 360; if (a < -180) a += 360;
-      const dz = s.deadzone;
+      const dz = s.deadzone || 0;
       a = Math.abs(a) <= dz ? 0 : Math.sign(a) * (Math.abs(a) - dz);
-      v = Math.max(-1, Math.min(1, a / Math.max(4, s.maxAngle - dz)));
-      if (s.curve !== 1) v = Math.sign(v) * Math.abs(v) ** s.curve;
+      v = Math.max(-1, Math.min(1, a / Math.max(4, (s.maxAngle ?? 24) - dz)));
+      const curve = s.curve ?? 1;
+      if (curve !== 1) v = Math.sign(v) * Math.abs(v) ** curve;
       if (s.invert) v = -v;
     } else if (s.mode === 'buttons') {
       v = (this.touchRight ? 1 : 0) - (this.touchLeft ? 1 : 0);
     }
     const kb = (this.keys.has('ArrowRight') || this.keys.has('KeyD') ? 1 : 0) - (this.keys.has('ArrowLeft') || this.keys.has('KeyA') ? 1 : 0);
     if (kb) v = kb;
-    return v;
+    return Number.isFinite(v) ? v : 0;
   }
 
   get state() {

@@ -1,5 +1,5 @@
 // Offline cache: network-first for the app files so updates arrive, cache as fallback.
-const CACHE = 'apexrush-v1';
+const CACHE = 'apexrush-v2';
 self.addEventListener('install', (e) => self.skipWaiting());
 self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim()));
 self.addEventListener('fetch', (e) => {

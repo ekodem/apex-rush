@@ -21,7 +21,7 @@ const store = (() => {
 })();
 
 const settings = Object.assign({
-  mode: 'tilt', maxAngle: 24, deadzone: 0, invert: false, autoCal: true,
+  mode: 'tilt', maxAngle: 24, deadzone: 0, invert: false, autoCal: true, curve: 1,
   cam: 0, quality: 'high', volume: 0.7, sound: true, haptics: true, ghost: true,
 }, store.data.settings);
 
@@ -258,6 +258,7 @@ function frame(now) {
     }
     const noTilt = settings.mode === 'tilt' && !input.hasTilt && race.tick > 150 && matchMedia('(pointer: coarse)').matches;
     $('notilt').hidden = !noTilt;
+    if (noTilt) $('notiltDiag').textContent = input.diag;
   }
 }
 
@@ -286,12 +287,24 @@ $('maps').addEventListener('click', (e) => {
 $('bStart').addEventListener('click', async () => {
   sound.unlock();
   const r = await input.enableTilt();
-  $('tiltStatus').textContent = r === 'granted' ? 'Tilt on' : r === 'denied' ? 'Tilt blocked: allow Motion & Orientation access, or use button steering in Settings' : 'No tilt sensor: keyboard or button steering';
-  if (r !== 'granted' && settings.mode === 'tilt' && matchMedia('(pointer: coarse)').matches) { settings.mode = 'buttons'; saveSettings(); }
+  tiltResult = r;
+  updateTiltStatus();
   goFullscreen();
   renderMenu();
   show('menu');
 });
+
+// tell the player whether tilt data is actually arriving (not just whether we asked for it)
+let tiltResult = null;
+function updateTiltStatus() {
+  const el = $('tiltStatus'); if (!el) return;
+  if (settings.mode !== 'tilt') { el.textContent = 'Touch-button steering'; return; }
+  if (input.hasTilt) el.textContent = `Tilt working (${input.source})`;
+  else if (tiltResult === 'denied') el.textContent = 'Tilt blocked: allow Motion & Orientation access, or switch to touch buttons in Settings';
+  else if (tiltResult === 'unsupported') el.textContent = 'This browser has no tilt sensor access: use touch buttons in Settings';
+  else el.textContent = 'Waiting for tilt data… if this stays, check Chrome site settings → Motion sensors';
+}
+setInterval(() => { if (screenName === 'menu') updateTiltStatus(); }, 500);
 
 function goFullscreen() {
   const el = document.documentElement;
@@ -379,7 +392,7 @@ setInterval(() => {
   if (screenName !== 'settings') return;
   const s = input.steer;
   $('sMeter').style.transform = `translateX(${(s * 50).toFixed(1)}%)`;
-  $('sRaw').textContent = input.hasTilt ? `${(input.tiltAngle - input.neutral).toFixed(1)}° → steer ${s.toFixed(2)} (${input.tiltEvents} events)` : 'No tilt data yet';
+  $('sRaw').textContent = (input.hasTilt ? `${(input.tiltAngle - input.neutral).toFixed(1)}° → steer ${s.toFixed(2)}` : 'No tilt data yet') + ` · ${input.diag}`;
 }, 50);
 
 document.body.dataset.mode = settings.mode;

@@ -73,7 +73,7 @@ export class Car {
   step(input, dt = DT) {
     const E = this.effects;
     this.prevPos = this.pos;
-    let steerIn = E.nosteer ? 0 : clamp(input.steer || 0, -1, 1);
+    let steerIn = E.nosteer || !Number.isFinite(input.steer) ? 0 : clamp(input.steer, -1, 1);
     let gas = input.gas ? 1 : 0;
     let brake = input.brake && !E.nobrake;
     if (E.cruise != null) { gas = 0; brake = false; }
